@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Elements } from '@stripe/react-stripe-js';
 import { useAppDispatch, useAppSelector } from '../hooks/useAppDispatch';
 import {
   selectCartItems,
@@ -10,9 +11,12 @@ import { selectIsAuthenticated } from '../features/userAuth/userAuthSlice';
 import {
   createCheckout,
   confirmDemoPayment,
+  confirmStripePayment,
   clearCheckout,
 } from '../features/orders/ordersSlice';
 import { formatMoney } from '../utils/format';
+import { isStripePublishableConfigured, stripePromise } from '../services/stripe';
+import StripePaymentForm from '../components/StripePaymentForm';
 
 export default function CheckoutPage() {
   const dispatch = useAppDispatch();
@@ -20,8 +24,9 @@ export default function CheckoutPage() {
   const isAuth = useAppSelector(selectIsAuthenticated);
   const items = useAppSelector(selectCartItems);
   const subtotal = useAppSelector(selectCartSubtotalCents);
-  const { status, error } = useAppSelector((s) => s.orders);
+  const { status, error, checkout } = useAppSelector((s) => s.orders);
   const [done, setDone] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
   const [address, setAddress] = useState({
     fullName: '',
     line1: '',
@@ -77,9 +82,11 @@ export default function CheckoutPage() {
   const shippingEstimate = items.every((i) => i.product.freeShipping) || subtotal >= 5000 ? 0 : 499;
   const taxEstimate = Math.round(subtotal * 0.08);
   const totalEstimate = subtotal + shippingEstimate + taxEstimate;
+  const awaitingStripePayment = Boolean(checkout && !checkout.demoMode && checkout.clientSecret);
 
   async function placeOrder(e: FormEvent) {
     e.preventDefault();
+    setPayError(null);
     const result = await dispatch(
       createCheckout({
         items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
@@ -96,61 +103,113 @@ export default function CheckoutPage() {
         dispatch(clearCart());
         setDone(true);
       }
-    } else {
-      // Real Stripe: would mount Payment Element with clientSecret
-      // For now mark success path when Stripe is configured via Elements (future)
-      alert(
-        'Stripe is configured. Integrate Payment Element with clientSecret: ' + data.clientSecret
-      );
     }
+    // Stripe mode: Payment Element is shown below after checkout payload is stored
+  }
+
+  async function finalizeStripeOrder() {
+    if (!checkout) return;
+    const confirm = await dispatch(confirmStripePayment(checkout.orderId));
+    if (!confirmStripePayment.fulfilled.match(confirm)) {
+      throw new Error((confirm.payload as string) || 'Could not confirm payment');
+    }
+    dispatch(clearCart());
+    setDone(true);
   }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <h1 className="text-2xl font-bold">Checkout</h1>
       <div className="mt-6 grid gap-8 lg:grid-cols-5">
-        <form onSubmit={placeOrder} className="space-y-4 lg:col-span-3">
-          <div className="rounded-2xl border bg-white p-5">
-            <h2 className="font-semibold">Shipping address</h2>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {(
-                [
-                  ['fullName', 'Full name'],
-                  ['line1', 'Address'],
-                  ['city', 'City'],
-                  ['postalCode', 'Postal code'],
-                  ['country', 'Country'],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className={`block text-sm ${key === 'line1' ? 'sm:col-span-2' : ''}`}>
-                  {label}
-                  <input
-                    required
-                    value={address[key]}
-                    onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
-                    className="mt-1 w-full rounded-lg border px-3 py-2"
-                  />
-                </label>
-              ))}
+        <div className="space-y-4 lg:col-span-3">
+          <form onSubmit={placeOrder} className="space-y-4">
+            <div className="rounded-2xl border bg-white p-5">
+              <h2 className="font-semibold">Shipping address</h2>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ['fullName', 'Full name'],
+                    ['line1', 'Address'],
+                    ['city', 'City'],
+                    ['postalCode', 'Postal code'],
+                    ['country', 'Country'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className={`block text-sm ${key === 'line1' ? 'sm:col-span-2' : ''}`}
+                  >
+                    {label}
+                    <input
+                      required
+                      disabled={awaitingStripePayment}
+                      value={address[key]}
+                      onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
+                      className="mt-1 w-full rounded-lg border px-3 py-2 disabled:bg-stone-50"
+                    />
+                  </label>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            <strong>Demo payments:</strong> Without Stripe keys, checkout confirms instantly so you
-            can test the full order flow. Add <code>STRIPE_SECRET_KEY</code> in{' '}
-            <code>server/.env</code> for live PaymentIntents.
-          </div>
+            {!awaitingStripePayment && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                {isStripePublishableConfigured() ? (
+                  <>
+                    <strong>Stripe test mode:</strong> Continue to create your order, then pay with
+                    the card form. Use test card <code>4242 4242 4242 4242</code>.
+                  </>
+                ) : (
+                  <>
+                    <strong>Demo payments:</strong> Without Stripe keys, checkout confirms instantly.
+                    Add <code>VITE_STRIPE_PUBLISHABLE_KEY</code> (client) and{' '}
+                    <code>STRIPE_SECRET_KEY</code> (server) for real PaymentIntents.
+                  </>
+                )}
+              </div>
+            )}
 
-          {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            {(error || payError) && (
+              <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error || payError}</p>
+            )}
 
-          <button
-            type="submit"
-            disabled={status === 'loading'}
-            className="w-full rounded-lg bg-market-600 py-3 font-semibold text-white hover:bg-market-700 disabled:opacity-60"
-          >
-            {status === 'loading' ? 'Processing…' : `Pay ${formatMoney(totalEstimate)}`}
-          </button>
-        </form>
+            {!awaitingStripePayment && (
+              <button
+                type="submit"
+                disabled={status === 'loading'}
+                className="w-full rounded-lg bg-market-600 py-3 font-semibold text-white hover:bg-market-700 disabled:opacity-60"
+              >
+                {status === 'loading'
+                  ? 'Processing…'
+                  : isStripePublishableConfigured()
+                    ? 'Continue to payment'
+                    : `Pay ${formatMoney(totalEstimate)}`}
+              </button>
+            )}
+          </form>
+
+          {awaitingStripePayment && stripePromise && checkout?.clientSecret && (
+            <Elements
+              stripe={stripePromise}
+              options={{
+                clientSecret: checkout.clientSecret,
+                appearance: { theme: 'stripe' },
+              }}
+            >
+              <StripePaymentForm
+                amountLabel={formatMoney(checkout.amounts.totalCents)}
+                onError={(message) => setPayError(message || null)}
+                onSuccess={finalizeStripeOrder}
+              />
+            </Elements>
+          )}
+
+          {awaitingStripePayment && !stripePromise && (
+            <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              Missing <code>VITE_STRIPE_PUBLISHABLE_KEY</code>. Add it in Vercel and redeploy.
+            </p>
+          )}
+        </div>
 
         <aside className="lg:col-span-2">
           <div className="rounded-2xl border bg-white p-5">

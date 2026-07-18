@@ -52,6 +52,21 @@ export const confirmDemoPayment = createAsyncThunk(
   }
 );
 
+export const confirmStripePayment = createAsyncThunk(
+  'orders/confirmStripe',
+  async (orderId: string, { rejectWithValue }) => {
+    try {
+      const { data } = await api.post('/orders/confirm-stripe', { orderId });
+      return data;
+    } catch (err) {
+      return rejectWithValue(
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          'Payment confirmation failed'
+      );
+    }
+  }
+);
+
 export const fetchOrders = createAsyncThunk('orders/fetch', async (_, { rejectWithValue }) => {
   try {
     const { data } = await api.get<{ orders: Order[] }>('/orders');
@@ -86,6 +101,17 @@ const ordersSlice = createSlice({
       })
       .addCase(confirmDemoPayment.fulfilled, (state) => {
         state.status = 'succeeded';
+      })
+      .addCase(confirmStripePayment.pending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addCase(confirmStripePayment.fulfilled, (state) => {
+        state.status = 'succeeded';
+      })
+      .addCase(confirmStripePayment.rejected, (state, action) => {
+        state.status = 'failed';
+        state.error = (action.payload as string) || 'Payment confirmation failed';
       })
       .addCase(fetchOrders.fulfilled, (state, action) => {
         state.orders = action.payload;

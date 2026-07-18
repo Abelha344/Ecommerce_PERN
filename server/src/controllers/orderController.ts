@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { pool, query } from '../config/db.js';
-import { createPaymentIntent, isStripeEnabled } from '../services/stripeService.js';
+import { createPaymentIntent, isStripeEnabled, stripe } from '../services/stripeService.js';
 import { mapOrder } from '../utils/mappers.js';
 import type { AuthRequest } from '../middleware/auth.js';
 
@@ -122,6 +122,29 @@ export async function createCheckout(req: AuthRequest, res: Response) {
   }
 }
 
+async function markOrderPaid(orderId: string) {
+  await query(
+    `UPDATE orders SET
+       status = 'paid',
+       payment_status = 'succeeded',
+       paid_at = NOW()
+     WHERE id = $1`,
+    [orderId]
+  );
+
+  const items = await query('SELECT product_id, quantity FROM order_items WHERE order_id = $1', [
+    orderId,
+  ]);
+  for (const item of items.rows) {
+    if (item.product_id) {
+      await query(
+        'UPDATE products SET sold_count = sold_count + $1 WHERE id = $2',
+        [item.quantity, item.product_id]
+      );
+    }
+  }
+}
+
 export async function confirmDemoPayment(req: AuthRequest, res: Response) {
   const { orderId } = req.body;
   if (!orderId) return res.status(400).json({ message: 'orderId required' });
@@ -139,28 +162,43 @@ export async function confirmDemoPayment(req: AuthRequest, res: Response) {
     return res.status(400).json({ message: 'Not a demo order — use Stripe Elements' });
   }
 
-  await query(
-    `UPDATE orders SET
-       status = 'paid',
-       payment_status = 'succeeded',
-       paid_at = NOW()
-     WHERE id = $1`,
-    [orderId]
-  );
+  await markOrderPaid(orderId);
+  return res.json({ message: 'Payment confirmed', orderId });
+}
 
-  // bump sold counts
-  const items = await query('SELECT product_id, quantity FROM order_items WHERE order_id = $1', [
-    orderId,
-  ]);
-  for (const item of items.rows) {
-    if (item.product_id) {
-      await query(
-        'UPDATE products SET sold_count = sold_count + $1 WHERE id = $2',
-        [item.quantity, item.product_id]
-      );
-    }
+export async function confirmStripePayment(req: AuthRequest, res: Response) {
+  const { orderId } = req.body as { orderId?: string };
+  if (!orderId) return res.status(400).json({ message: 'orderId required' });
+  if (!isStripeEnabled()) {
+    return res.status(400).json({ message: 'Stripe is not configured' });
   }
 
+  const orderResult = await query(
+    'SELECT * FROM orders WHERE id = $1 AND user_id = $2',
+    [orderId, req.user!.userId]
+  );
+  if (orderResult.rows.length === 0) {
+    return res.status(404).json({ message: 'Order not found' });
+  }
+
+  const order = orderResult.rows[0]!;
+  const paymentIntentId = String(order.stripe_payment_intent_id || '');
+  if (!paymentIntentId || paymentIntentId.startsWith('pi_demo_')) {
+    return res.status(400).json({ message: 'Not a Stripe order' });
+  }
+
+  if (order.payment_status === 'succeeded') {
+    return res.json({ message: 'Payment already confirmed', orderId });
+  }
+
+  const intent = await stripe!.paymentIntents.retrieve(paymentIntentId);
+  if (intent.status !== 'succeeded') {
+    return res.status(400).json({
+      message: `Payment not completed (status: ${intent.status})`,
+    });
+  }
+
+  await markOrderPaid(orderId);
   return res.json({ message: 'Payment confirmed', orderId });
 }
 
