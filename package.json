@@ -2,18 +2,23 @@
   "name": "ecommerce-monorepo",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Feature-rich e-commerce platform (React + Express + PostgreSQL + Stripe)",
+  "workspaces": [
+    "client",
+    "server"
+  ],
   "scripts": {
-    "dev": "npm run dev --prefix client & npm run dev --prefix server",
-    "dev:client": "npm run dev --prefix client",
-    "dev:server": "npm run dev --prefix server",
-    "build": "npm run build --prefix server && npm run build --prefix client",
-    "build:server": "npm run build --prefix server",
-    "build:client": "npm run build --prefix client",
-    "vercel-build": "npm run build --prefix server && npm run build --prefix client",
+    "dev": "npm run dev -w client & npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "dev:server": "npm run dev -w server",
+    "build": "npm run build -w server && npm run build -w client",
+    "build:server": "npm run build -w server",
+    "build:client": "npm run build -w client",
+    "vercel-build": "npm run build -w server && npm run build -w client",
     "db:schema": "psql \"$DATABASE_URL\" -f server/db/schema.sql"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   }
 }
