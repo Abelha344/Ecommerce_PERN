@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --color-market-50: #fff5f2;
+  --color-market-100: #ffe8e0;
+  --color-market-500: #ff5a1f;
+  --color-market-600: #e8450f;
+  --color-market-700: #c2350a;
+  --color-market-900: #7a1f05;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 antialiased;
+}
