@@ -48,6 +48,11 @@ export default function Header() {
         </form>
 
         <nav className="ml-auto flex items-center gap-3 text-sm font-medium text-stone-700">
+          {user?.role === 'admin' && (
+            <NavLink to="/admin" className="font-semibold text-amber-700 hover:text-amber-800">
+              Admin
+            </NavLink>
+          )}
           <NavLink to="/wishlist" className="hover:text-market-600">
             Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}
           </NavLink>

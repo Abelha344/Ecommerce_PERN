@@ -1,6 +1,5 @@
 import { Routes, Route } from 'react-router-dom';
-import Header from './components/layout/Header';
-import CartSidebar from './components/cart/CartSidebar';
+import StorefrontLayout from './pages/StorefrontLayout';
 import HomePage from './pages/HomePage';
 import ProductDetailPage from './pages/ProductDetailPage';
 import LoginPage from './pages/LoginPage';
@@ -8,14 +7,22 @@ import RegisterPage from './pages/RegisterPage';
 import CheckoutPage from './pages/CheckoutPage';
 import OrdersPage from './pages/OrdersPage';
 import WishlistPage from './pages/WishlistPage';
+import AdminLayout from './pages/admin/AdminLayout';
+import AdminDashboardPage from './pages/admin/AdminDashboardPage';
+import AdminProductsPage from './pages/admin/AdminProductsPage';
+import AdminUsersPage from './pages/admin/AdminUsersPage';
 
 export default function App() {
   return (
     <div className="min-h-screen">
-      <Header />
-      <CartSidebar />
-      <main>
-        <Routes>
+      <Routes>
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<AdminDashboardPage />} />
+          <Route path="products" element={<AdminProductsPage />} />
+          <Route path="users" element={<AdminUsersPage />} />
+        </Route>
+
+        <Route element={<StorefrontLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/product/:slug" element={<ProductDetailPage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -23,14 +30,8 @@ export default function App() {
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/wishlist" element={<WishlistPage />} />
-        </Routes>
-      </main>
-      <footer className="mt-16 border-t bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-8 text-sm text-stone-500 sm:flex-row sm:justify-between">
-          <p>© {new Date().getFullYear()} ShopHub Marketplace</p>
-          <p>Secure checkout · Buyer protection · Global shipping</p>
-        </div>
-      </footer>
+        </Route>
+      </Routes>
     </div>
   );
 }
